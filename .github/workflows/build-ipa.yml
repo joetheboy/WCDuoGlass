@@ -1,0 +1,56 @@
+# 把本文件内容放到 fork 仓库的 .github/workflows/build-ipa.yml
+# 然后在 GitHub 网页的 Actions 页手动触发 Run workflow，即可云端产出 IPA
+name: 云端构建 WCDuoGlass IPA
+
+on:
+  workflow_dispatch:   # 只允许手动触发，避免浪费免费额度
+
+jobs:
+  build:
+    runs-on: macos-15  # GitHub 提供的云 Mac（ARM），无需自己有 Mac
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 查看 Xcode 版本
+        run: xcodebuild -version
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      # ad-hoc 签名，目的是把 App Groups entitlement 嵌进产物
+      # （侧载后必须保留这个能力，否则拿不到微信容器 handle）
+      - name: 构建（ad-hoc 签名）
+        run: |
+          xcodebuild \
+            -project WCDuoGlass.xcodeproj \
+            -scheme WCDuoGlass \
+            -sdk iphoneos \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM= \
+            build
+
+      # 如果上面构建失败，把 CODE_SIGNING_ALLOWED=YES 改成 NO、
+      # 删掉 CODE_SIGN_STYLE / CODE_SIGN_IDENTITY 两行重试（无签名构建）
+
+      - name: 打包 IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Debug-iphoneos/WCDuoGlass.app Payload/
+          zip -qry WCDuoGlass.ipa Payload
+          ls -lh WCDuoGlass.ipa
+
+      - name: 上传 IPA（在 Actions 运行页底部 Artifacts 下载）
+        uses: actions/upload-artifact@v4
+        with:
+          name: WCDuoGlass-ipa
+          path: WCDuoGlass.ipa
+          retention-days: 30
